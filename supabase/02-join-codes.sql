@@ -3,6 +3,12 @@
 -- The full schema.sql already ran; this is only the piece added afterwards.
 -- Paste the whole file into the Supabase SQL editor and press Run.
 -- Safe to run more than once.
+--
+-- IMPORTANT: run 03-security-fixes.sql after this file. The version of
+-- join_household_with_code below has no rate limiting and two different failure
+-- messages, which between them let someone guess codes and learn which exist;
+-- 03 replaces it. Re-running this file on a live project puts the weaker
+-- version back until 03 is run again.
 
 -- ===========================================================================
 -- 9. Joining by code, and a cap on how many people can

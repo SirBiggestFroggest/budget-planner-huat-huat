@@ -4,9 +4,16 @@
 -- -> paste -> Run). Every statement is guarded, so it is safe to re-run over an
 -- earlier version: `ledgers` is left exactly as it was.
 --
--- IMPORTANT: run 03-security-fixes.sql straight after this file. It replaces the
--- "owner invites" and "claim own invite" policies and the join function below,
--- which allowed one person to pull another's shared entries into their ledger.
+-- IMPORTANT -- run order: this file, then 02-join-codes.sql, then
+-- 03-security-fixes.sql. Always finish with 03.
+--
+-- 03-security-fixes.sql replaces the "owner invites" and "claim own invite"
+-- policies and the join function below, which together allowed one person to
+-- pull another's shared entries into a ledger they control. Because this file
+-- re-creates those weaker versions every time it runs, re-running it on a live
+-- project quietly re-opens that hole until 03 is run again. If you come back
+-- here later -- to add a column, say -- run 03-security-fixes.sql afterwards
+-- and check its two result queries.
 --
 -- The model, in one paragraph:
 --

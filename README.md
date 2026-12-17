@@ -39,14 +39,34 @@ npm run patch
 Any Supabase account works, and you can move to a different one later — see
 [Switching Supabase accounts](#switching-supabase-accounts).
 
-### 2. Create the table
+### 2. Create the tables
 
-Dashboard → **SQL Editor** → New query → paste all of
-[`supabase/schema.sql`](supabase/schema.sql) → Run.
+Dashboard → **SQL Editor** → New query. Run these three files **in this order**,
+one query at a time:
 
-It creates one `ledgers` table, a trigger so the **server** stamps
-`updated_at`, four row-level-security policies, and a realtime subscription. The
-last statement prints `rls_enabled` and `policy_count` — expect `true` and `4`.
+| Order | File | What it adds |
+|---|---|---|
+| 1 | [`supabase/schema.sql`](supabase/schema.sql) | tables, trigger, row-level-security policies, realtime |
+| 2 | [`supabase/02-join-codes.sql`](supabase/02-join-codes.sql) | join codes and the member cap |
+| 3 | [`supabase/03-security-fixes.sql`](supabase/03-security-fixes.sql) | invitations become a choice; rows cannot change ledger; join-code rate limiting |
+
+The order matters, and so does finishing with 3. `schema.sql` and
+`02-join-codes.sql` create the **older, weaker** versions of the `owner invites`
+and `claim own invite` policies and of `join_household_with_code`;
+`03-security-fixes.sql` replaces them. Running an earlier file again afterwards
+puts the weaker versions back, so if you ever re-run 1 or 2, run 3 again too.
+
+`schema.sql` prints `rls_enabled` and `policy_count` — expect `true` and `4`.
+`03-security-fixes.sql` prints two result tables; check that
+
+- `household_members` has **no** `claim own invite` policy,
+- its `owner invites` policy mentions `'invited'`,
+- `lock_triggers` is **2** and `invite_functions` is **4**.
+
+Then turn on **Authentication → Sign In / Providers → Confirm email**. The
+invitation checks call `caller_confirmed_email()`, which only trusts an address
+the account has actually confirmed; with confirmation off Supabase treats every
+new sign-up as confirmed, and that check stops meaning anything.
 
 Row level security is the part that matters. The anon key in the page is
 publishable and identifies the project; it grants nothing on its own. The
@@ -111,9 +131,16 @@ real improvement on the desktop build, where it had to ship on disk.
 Nothing here is tied to a particular Supabase account or project. To move:
 
 1. Create a project on the other account.
-2. Run `supabase/schema.sql` there.
-3. Re-do the auth setup above for the new project ref.
+2. Run `supabase/schema.sql`, then `supabase/02-join-codes.sql`, then
+   `supabase/03-security-fixes.sql` there — all three, in that order. Stopping
+   after the first one leaves the weaker invitation and join-code rules in
+   place; see [Create the tables](#2-create-the-tables).
+3. Re-do the auth setup above for the new project ref, **including Confirm
+   email**.
 4. Replace the two values in `web/config.js`.
+5. Deploy the assistant function again — see
+   [The assistant function](#the-assistant-function). Its secrets do not come
+   with you either.
 
 Two things do **not** come with you:
 
@@ -146,6 +173,49 @@ Locally:
 ```bash
 npm run dev      # patches the bundle, serves web/ on http://localhost:5599
 ```
+
+---
+
+## The assistant function
+
+The chat assistant, category guessing, share prices and dividend pulls all go
+through one Supabase Edge Function, [`supabase/functions/assistant/index.ts`](supabase/functions/assistant/index.ts),
+so the Gemini key stays on the server and never reaches the page.
+
+Deploy it with the Supabase CLI, signed in as the account that **owns** the
+project:
+
+```bash
+supabase login
+supabase functions deploy assistant --project-ref YOUR_PROJECT_REF
+```
+
+Two things it expects:
+
+- **Secrets.** `GEMINI_API_KEY` must be set (Dashboard → Edge Functions →
+  Secrets, or `supabase secrets set GEMINI_API_KEY=…`). Put a spending cap on
+  that key: every call to the function spends your quota.
+- **Verify JWT stays on.** The function also checks the caller's bearer token
+  against `/auth/v1/user` itself, so a request carrying only the publishable key
+  gets `401`. That is deliberate — the key is in the page source, so "has a key"
+  proves nothing.
+
+### `ALLOWED_ORIGIN`
+
+The function answers browser requests from `https://huathuat.measmanith.com`
+only. Any other origin — a different domain, or `npm run dev` on
+`http://localhost:5599` — is **blocked by CORS**, and the browser reports it as
+a network failure rather than a tidy error. If you serve the page from anywhere
+else, set the origin to match:
+
+```bash
+supabase secrets set ALLOWED_ORIGIN=http://localhost:5599
+```
+
+One value only; it is sent back verbatim as `Access-Control-Allow-Origin`. To
+develop locally against a deployed function, either set it to your dev origin
+while you work (and set it back afterwards) or run the function locally with
+`supabase functions serve assistant`.
 
 ---
 

@@ -23,9 +23,22 @@
 -- BEFORE running, to see whether anyone has already been added to a ledger they
 -- did not choose to join (the editor bypasses row security, so you see all):
 --
---   select h.id, h.name, h.created_by, h.created_at, m.email, m.status, m.created_at as added
---   from public.households h join public.household_members m on m.household_id = h.id
---   order by h.created_at, m.created_at;
+--   select h.name       as ledger,
+--          cu.email     as created_by,
+--          h.created_at as ledger_made,
+--          m.email      as member,
+--          m.status,
+--          m.created_at as added
+--     from public.households h
+--     join public.household_members m on m.household_id = h.id
+--     join auth.users cu              on cu.id = h.created_by
+--    order by h.created_at, m.created_at;
+--
+-- What a problem looks like: your own address, or your partner's, sitting
+-- 'active' in a ledger created by an address you do not recognise. Because the
+-- old page accepted every invitation by itself, a membership nobody agreed to
+-- looks exactly like one they did -- the giveaway is whose ledger it is, not
+-- the row. Read before deleting: removing a row removes a real person's access.
 --
 -- To roll back the policy changes, re-run the two policies from schema.sql
 -- ("owner invites" and "claim own invite") and drop the new triggers.
