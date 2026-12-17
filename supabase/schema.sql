@@ -4,6 +4,10 @@
 -- -> paste -> Run). Every statement is guarded, so it is safe to re-run over an
 -- earlier version: `ledgers` is left exactly as it was.
 --
+-- IMPORTANT: run 03-security-fixes.sql straight after this file. It replaces the
+-- "owner invites" and "claim own invite" policies and the join function below,
+-- which allowed one person to pull another's shared entries into their ledger.
+--
 -- The model, in one paragraph:
 --
 --   Each person has their own private ledger, stored as a single JSON document.

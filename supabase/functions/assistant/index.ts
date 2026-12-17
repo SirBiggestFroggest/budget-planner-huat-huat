@@ -73,7 +73,31 @@ const MODELS = (() => {
 const endpointFor = (model: string) =>
   `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
-const ALLOWED_ORIGIN = Deno.env.get('ALLOWED_ORIGIN') ?? '*';
+// Only the site itself may call this from a browser. Set ALLOWED_ORIGIN to
+// something else (e.g. http://localhost:8080) when developing locally.
+const ALLOWED_ORIGIN = Deno.env.get('ALLOWED_ORIGIN') ?? 'https://huathuat.measmanith.com';
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
+const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
+
+/** True only for a request carrying a real signed-in user's token.
+ *
+ *  The publishable key in the page is public, so "has a key" proves nothing.
+ *  Asking the auth server about the bearer token does: it refuses the key
+ *  itself and anything expired or forged. Each call spends the owner's Gemini
+ *  quota, so it must not be open to anyone who can read the page source. */
+async function isSignedIn(req: Request): Promise<boolean> {
+  const auth = req.headers.get('Authorization') ?? '';
+  if (!/^Bearer\s+\S+/i.test(auth) || !SUPABASE_URL) return false;
+  try {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: { Authorization: auth, apikey: req.headers.get('apikey') ?? SUPABASE_ANON_KEY },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 
 const cors = {
   'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
@@ -569,6 +593,8 @@ function buildRequest(p: Payload) {
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Use POST.' }, 405);
+
+  if (!(await isSignedIn(req))) return json({ error: 'Sign in to use the assistant.' }, 401);
 
   if (!GEMINI_API_KEY) {
     return json(

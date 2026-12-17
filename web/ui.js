@@ -121,19 +121,29 @@
    *
    *  `closable` adds a Close button. `action` — {label, onClick} — adds a
    *  primary button beside it, so a dead end can always offer a way forward.
+   *  `secondary`, same shape, adds a plain button before it (e.g. Decline).
+   *  The body is set as text, so a name someone else typed cannot inject markup.
    */
-  function message(title, body, closable, action) {
+  function message(title, body, closable, action, secondary) {
     var box = card();
     box.style.textAlign = 'center';
     box.appendChild(heading(title));
     box.appendChild(el('div', 'color:#57534A', body));
 
-    if (closable || action) {
+    if (closable || action || secondary) {
       var row = el('div', 'display:flex;gap:8px;justify-content:center;margin-top:18px;flex-wrap:wrap');
       if (closable) {
         var close = button('Close');
         close.onclick = hide;
         row.appendChild(close);
+      }
+      if (secondary) {
+        var other = button(secondary.label);
+        other.onclick = function () {
+          hide();
+          secondary.onClick();
+        };
+        row.appendChild(other);
       }
       if (action) {
         var go = button(action.label, 'primary');

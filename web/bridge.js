@@ -806,21 +806,16 @@
   async function loadHousehold() {
     if (!sb || !user) return null;
 
-    // Anything addressed to this email that nobody has claimed becomes ours.
-    // This is what lets an invitation exist before the person does.
-    try {
-      if (user.email) {
-        await sb
-          .from('household_members')
-          .update({ user_id: user.id, status: 'active' })
-          .is('user_id', null)
-          .ilike('email', user.email);
-      }
-    } catch (err) {
-      console.error('[household] claiming invites failed', err);
-    }
-
-    var mine = await sb.from('household_members').select('household_id').eq('user_id', user.id).limit(1);
+    // Invitations are NOT claimed here. Anyone can invite any email address, so
+    // joining a ledger has to be a choice the invited person makes; see
+    // checkInvitations(). Only memberships this account actually accepted count.
+    var mine = await sb
+      .from('household_members')
+      .select('household_id')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
+      .order('created_at', { ascending: true })
+      .limit(1);
     if (mine.error) throw mine.error;
 
     var id = mine.data && mine.data[0] && mine.data[0].household_id;
@@ -1879,15 +1874,71 @@
     var clean = tidyCode(code);
     if (clean.length !== 6) throw new Error('A join code is six characters.');
 
+    // One answer for "no such code" and "ledger is full", so a wrong guess
+    // cannot be used to learn which codes exist.
+    var notThisCode = 'That code did not work. Check it, or ask for a new one.';
     var res = await sb.rpc('join_household_with_code', { code: clean });
     if (res.error) {
       var m = res.error.message || '';
-      if (/does not match/i.test(m)) throw new Error('That code does not match any ledger.');
-      if (/full/i.test(m)) throw new Error('That ledger is already full.');
+      if (/too many/i.test(m)) throw new Error('Too many attempts. Wait a few minutes and try again.');
+      if (/does not match|full/i.test(m)) throw new Error(notThisCode);
       throw schemaError(res.error);
     }
+    if (!res.data) throw new Error(notThisCode);
     await refreshHousehold();
     return res.data;
+  }
+
+  /** Asks whether to join a ledger somebody invited this account's email to.
+   *
+   *  Nothing is joined until the person presses Join. The prompt names the
+   *  inviter by the address their sign-in proves, not by anything they typed,
+   *  and says what joining shares. */
+  async function checkInvitations() {
+    if (!sb || !user || household) return;
+    var res = await sb.rpc('pending_invites');
+    if (res.error) {
+      console.warn('[household] could not list invitations', res.error.message);
+      return;
+    }
+    var inv = res.data && res.data[0];
+    if (!inv) return;
+
+    var who = inv.inviter_email || 'Someone';
+    UI.message(
+      'Join a shared ledger?',
+      who +
+        ' invited you to share a ledger. If you join, every entry you do not mark private ' +
+        'becomes visible to them. Only join if you know them.',
+      false,
+      {
+        label: 'Join',
+        onClick: async function () {
+          try {
+            var joined = await sb.rpc('accept_invite', { invite_id: inv.id });
+            if (joined.error) throw joined.error;
+            await refreshHousehold();
+            if (household && latestState) await pushShared(latestState);
+            UI.status('Joined the shared ledger');
+          } catch (err) {
+            console.error('[household] accepting invitation failed', err);
+            UI.message('Could not join', (err && err.message) || String(err), true);
+          }
+        },
+      },
+      {
+        label: 'Decline',
+        onClick: async function () {
+          try {
+            var gone = await sb.rpc('decline_invite', { invite_id: inv.id });
+            if (gone.error) throw gone.error;
+            await checkInvitations();
+          } catch (err) {
+            console.error('[household] declining invitation failed', err);
+          }
+        },
+      },
+    );
   }
 
   /** Asks the database whether the join-code columns exist yet.
@@ -2658,8 +2709,8 @@
 
     watchRemote();
 
-    // Join whatever household this account belongs to, claiming any invitation
-    // addressed to their email, then fold it into what they see.
+    // Fold in the household this account has joined. A pending invitation is
+    // only offered, never accepted for them.
     try {
       await loadHousehold();
       if (household) {
@@ -2668,6 +2719,8 @@
         latestState = merged;
         watchHousehold();
         await pushShared(merged);
+      } else {
+        await checkInvitations();
       }
     } catch (err) {
       console.error('[household] setup failed', err);
